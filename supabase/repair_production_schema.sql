@@ -4,6 +4,26 @@
 -- Colar no Supabase > SQL Editor e executar.
 BEGIN;
 
+-- Produção tem uma tabela profiles antiga (sem id, sem updated_at). Ajusta antes
+-- de tudo, para que triggers e chaves estrangeiras abaixo funcionem.
+DO $pre$
+BEGIN
+  IF to_regclass('public.profiles') IS NOT NULL THEN
+    ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+    -- sem chave primária o Postgres recusa UPDATE em tabela publicada no realtime
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.profiles'::regclass AND contype = 'p') THEN
+      ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS id UUID NOT NULL DEFAULT gen_random_uuid();
+      ALTER TABLE public.profiles ADD PRIMARY KEY (id);
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = 'public.profiles'::regclass AND i.indisunique AND i.indnatts = 1 AND a.attname = 'user_id'
+    ) THEN
+      CREATE UNIQUE INDEX profiles_user_id_key ON public.profiles(user_id);
+    END IF;
+  END IF;
+END $pre$;
+
 -- ============ 20260223034244_eca6e868-c85c-41ee-94c8-058fa2249693.sql ============
 
 -- Create profiles table
@@ -1254,6 +1274,9 @@ CREATE TABLE IF NOT EXISTS public.momentos (
   status TEXT NOT NULL DEFAULT 'pendente',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE public.momentos ADD COLUMN IF NOT EXISTS caption TEXT;
+ALTER TABLE public.momentos ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pendente';
+ALTER TABLE public.momentos ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.momentos ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Anyone can view approved momentos" ON public.momentos;
 CREATE POLICY "Anyone can view approved momentos" ON public.momentos
@@ -1274,6 +1297,8 @@ CREATE TABLE IF NOT EXISTS public.concierge_dates (
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE public.concierge_dates ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public.concierge_dates ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.concierge_dates ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Users manage own concierge dates" ON public.concierge_dates;
 CREATE POLICY "Users manage own concierge dates" ON public.concierge_dates
@@ -1302,6 +1327,10 @@ CREATE POLICY "Users manage own subscription" ON public.subscriptions
 DROP POLICY IF EXISTS "Admins manage subscriptions" ON public.subscriptions;
 CREATE POLICY "Admins manage subscriptions" ON public.subscriptions
   FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'admin')) WITH CHECK (public.has_role(auth.uid(), 'admin'));
+-- a tabela pode já existir em produção com formato antigo
+ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS has_min_term BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS min_term_months INTEGER NOT NULL DEFAULT 0;
 DROP TRIGGER IF EXISTS update_subscriptions_updated_at ON public.subscriptions;
 CREATE TRIGGER update_subscriptions_updated_at BEFORE UPDATE ON public.subscriptions
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
@@ -1314,6 +1343,7 @@ CREATE TABLE IF NOT EXISTS public.cart_items (
   quantity INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE public.cart_items ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.cart_items ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Users manage own cart" ON public.cart_items;
 CREATE POLICY "Users manage own cart" ON public.cart_items
