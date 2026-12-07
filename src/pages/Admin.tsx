@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Send, Users, User, Shield, ArrowLeft, Zap, Target, Plus, Package, Eye, Share2, Search, Bell, X, Edit2, Check, XCircle, Handshake, BarChart3, ShoppingCart, Egg, Trash2, Save, ChevronUp, ChevronDown, MessageSquare, UserCheck, TrendingUp, DollarSign } from "lucide-react";
+import { Send, Users, User, Shield, ArrowLeft, Zap, Target, Plus, Package, Eye, Share2, Search, Bell, X, Edit2, Check, XCircle, Handshake, BarChart3, ShoppingCart, Egg, Trash2, Save, ChevronUp, ChevronDown, MessageSquare, UserCheck, TrendingUp, DollarSign, KeyRound } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
@@ -30,6 +30,7 @@ interface UserProfile {
   cep: string | null;
   ponto_referencia: string | null;
   whatsapp: string | null;
+  email?: string | null;
 }
 
 const Admin = () => {
@@ -47,6 +48,8 @@ const Admin = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [newUserCount, setNewUserCount] = useState(0);
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
@@ -231,6 +234,29 @@ const Admin = () => {
     } catch (err: any) {
       toast.dismiss(toastId);
       toast.error(err.message || "Erro ao gerar link");
+    }
+  };
+
+  const handleSetPassword = async (targetUser: UserProfile) => {
+    if (newPassword.length < 6) { toast.error("A senha precisa ter pelo menos 6 caracteres"); return; }
+    const name = targetUser.display_name || targetUser.email || "este usuário";
+    if (!window.confirm(`Alterar a senha de ${name}?`)) return;
+    setSavingPassword(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("admin-set-password", {
+        body: { user_id: targetUser.user_id, password: newPassword },
+      });
+      if (error || data?.error) {
+        let msg = data?.error || error?.message || "Erro ao alterar senha";
+        try { const body = await (error as any)?.context?.json?.(); if (body?.error) msg = body.error; } catch { }
+        throw new Error(msg);
+      }
+      toast.success(`Senha alterada${data?.email ? ` para ${data.email}` : ""}!`);
+      setNewPassword("");
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao alterar senha");
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -813,6 +839,9 @@ const Admin = () => {
                     <button onClick={() => setSelectedUser(u)} className="p-1.5 rounded-lg hover:bg-secondary transition-colors" title="Ver detalhes">
                       <Eye size={16} className="text-muted-foreground" />
                     </button>
+                    <button onClick={() => setSelectedUser(u)} className="p-1.5 rounded-lg hover:bg-secondary transition-colors" title="Alterar senha">
+                      <KeyRound size={16} className="text-muted-foreground" />
+                    </button>
                     <button onClick={() => handleShareResetLink(u)} className="p-1.5 rounded-lg hover:bg-secondary transition-colors" title="Compartilhar acesso">
                       <Share2 size={16} className="text-primary" />
                     </button>
@@ -821,20 +850,40 @@ const Admin = () => {
               ))}
             </div>
             {selectedUser && (
-              <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelectedUser(null)}>
+              <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => { setSelectedUser(null); setNewPassword(""); }}>
                 <div className="bg-background border border-border rounded-2xl p-5 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-foreground">Detalhes do Usuário</h3>
-                    <button onClick={() => setSelectedUser(null)}><X size={18} className="text-muted-foreground" /></button>
+                    <button onClick={() => { setSelectedUser(null); setNewPassword(""); }}><X size={18} className="text-muted-foreground" /></button>
                   </div>
                   <div className="space-y-2 text-sm">
                     <p><span className="text-muted-foreground">Nome:</span> <span className="text-foreground">{selectedUser.display_name || "—"}</span></p>
+                    <p><span className="text-muted-foreground">E-mail:</span> <span className="text-foreground break-all">{selectedUser.email || "—"}</span></p>
                     <p><span className="text-muted-foreground">Tipo:</span> <Badge variant={selectedUser.user_type === "parceiro" ? "default" : "secondary"} className="text-xs ml-1">{selectedUser.user_type}</Badge>{adminUserIds.has(selectedUser.user_id) && <Badge variant="destructive" className="text-xs ml-1">Adm</Badge>}</p>
                     <p><span className="text-muted-foreground">Cadastro:</span> <span className="text-foreground">{new Date(selectedUser.created_at).toLocaleString("pt-BR")}</span></p>
                     <p><span className="text-muted-foreground">Endereço:</span> <span className="text-foreground">{selectedUser.endereco || "—"}</span></p>
                     <p><span className="text-muted-foreground">Cidade:</span> <span className="text-foreground">{selectedUser.cidade || "—"}</span></p>
                     <p><span className="text-muted-foreground">CEP:</span> <span className="text-foreground">{selectedUser.cep || "—"}</span></p>
                     <p><span className="text-muted-foreground">Ref.:</span> <span className="text-foreground">{selectedUser.ponto_referencia || "—"}</span></p>
+                  </div>
+                  <div className="space-y-2 border-t border-border pt-3">
+                    <p className="text-sm font-semibold text-foreground flex items-center gap-2"><KeyRound size={14} className="text-primary" /> Alterar Senha</p>
+                    <Input
+                      type="text"
+                      autoComplete="new-password"
+                      placeholder="Nova senha (mín. 6 caracteres)"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="bg-secondary border-border"
+                    />
+                    <Button
+                      onClick={() => handleSetPassword(selectedUser)}
+                      disabled={savingPassword || newPassword.length < 6}
+                      variant="outline"
+                      className="w-full rounded-xl h-10 font-bold"
+                    >
+                      <KeyRound size={14} className="mr-2" /> {savingPassword ? "Salvando..." : "Salvar Nova Senha"}
+                    </Button>
                   </div>
                   <Button onClick={() => handleShareResetLink(selectedUser)} className="w-full gradient-gold text-primary-foreground font-bold rounded-xl h-10">
                     <Share2 size={14} className="mr-2" /> Compartilhar Acesso
